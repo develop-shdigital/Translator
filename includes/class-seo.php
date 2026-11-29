@@ -284,6 +284,27 @@ class Seo {
 	}
 
 	/**
+	 * Original-language title and description the translations start from: the
+	 * own texts of the original language where written, otherwise what the theme
+	 * or SEO plugin renders (as last seen on the site).
+	 *
+	 * @param array  $object  Object reference.
+	 * @param string $default Original language code.
+	 * @return array [ title, description, own_title, own_description, seen ]
+	 */
+	public static function base( array $object, $default ) {
+		$source = self::source( $object );
+		$own    = self::for_lang( $object, $default );
+		return array(
+			'title'           => '' !== $own['title'] ? $own['title'] : $source['title'],
+			'description'     => '' !== $own['description'] ? $own['description'] : $source['description'],
+			'own_title'       => '' !== $own['title'],
+			'own_description' => '' !== $own['description'],
+			'seen'            => $source['time'] > 0,
+		);
+	}
+
+	/**
 	 * Remember the original SEO title and description a page was rendered with
 	 * (they come from the theme or an SEO plugin). Written only when they changed.
 	 *

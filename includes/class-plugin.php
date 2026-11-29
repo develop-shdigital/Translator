@@ -122,6 +122,43 @@ final class Plugin {
 		}
 
 		add_action( 'init', array( $this, 'load_textdomain' ) );
+		add_action( 'shdt_seo_saved', array( $this, 'translate_seo_source' ), 10, 3 );
+	}
+
+	/**
+	 * Own SEO texts of the original language were saved: have them translated
+	 * into the other languages in the background, so the translations are ready
+	 * before the next visitor (and show as automatic texts in the admin).
+	 *
+	 * @param array  $object Object reference.
+	 * @param string $lang   Language of the saved texts.
+	 * @param array  $texts  [ title, description ].
+	 */
+	public function translate_seo_source( $object, $lang, $texts ) {
+		if ( ! is_array( $object ) || $lang !== $this->languages->default_code() || ! is_array( $texts ) ) {
+			return;
+		}
+		$keys = array();
+		foreach ( array( 'title', 'description' ) as $kind ) {
+			$key = isset( $texts[ $kind ] ) ? Seo::key( (string) $texts[ $kind ] ) : '';
+			if ( '' !== $key && Text::is_translatable( $key ) && ! Text::has_placeholders( $key ) ) {
+				$keys[] = $key;
+			}
+		}
+		if ( ! $keys ) {
+			return;
+		}
+		$url = Seo::url( $object );
+		foreach ( array_keys( $this->languages->targets() ) as $code ) {
+			$this->translator->translate_keys(
+				$keys,
+				$code,
+				array(
+					'url'    => $url,
+					'engine' => false, // Queued: saving stays fast.
+				)
+			);
+		}
 	}
 
 	/**

@@ -28,7 +28,8 @@
 	function fillAll(button) {
 		var root = document.querySelector(button.getAttribute('data-scope')) || document;
 		var filled = 0;
-		Array.prototype.forEach.call(root.querySelectorAll('.shdt-seo__copy'), function (copy) {
+		// Not the original language: its suggestion is the current text, not a translation.
+		Array.prototype.forEach.call(root.querySelectorAll('.shdt-seo__copy:not(.shdt-seo__copy--current)'), function (copy) {
 			var field = document.getElementById(copy.getAttribute('data-target'));
 			var text = copy.getAttribute('data-text') || '';
 			if (field && text && field.value.trim() === '') {

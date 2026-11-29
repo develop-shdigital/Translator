@@ -193,6 +193,18 @@ Seo::save( $shdt_home, 'de', 'Startseite', '' );
 $option = get_option( Seo::HOME );
 shdt_assert( 'Startseite' === Seo::for_lang( $shdt_home, 'de' )['title'] && isset( $option[ Seo::META ]['de'] ), 'seo save: blog home in an option' );
 
+// Base of the translations: own original-language texts first, then the theme's.
+$GLOBALS['shdt_test_meta'] = array();
+$shdt_base_obj             = Seo::object( 'post', 30 );
+$base                      = Seo::base( $shdt_base_obj, 'de' );
+shdt_assert( '' === $base['title'] && ! $base['seen'] && ! $base['own_title'], 'seo base: nothing known yet' );
+Seo::remember_source( $shdt_base_obj, 'Danke – LGnet', null );
+Seo::save( $shdt_base_obj, 'de', '', 'Danke für Ihre Bestellung.' );
+Seo::save( $shdt_base_obj, 'en', 'Thank you', 'Thanks!' );
+$base = Seo::base( $shdt_base_obj, 'de' );
+shdt_assert( 'Danke – LGnet' === $base['title'] && ! $base['own_title'] && $base['seen'], 'seo base: theme title when no own one', wp_json_encode( $base ) );
+shdt_assert( 'Danke für Ihre Bestellung.' === $base['description'] && $base['own_description'], 'seo base: own original description first', wp_json_encode( $base ) );
+
 // Originals as last seen.
 $GLOBALS['shdt_test_meta'] = array();
 Seo::remember_source( $shdt_post, null, null );

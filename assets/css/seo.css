@@ -7,6 +7,10 @@
 .shdt-seo__lang legend { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 0; font-weight: 600; }
 .shdt-seo__flag { width: 20px; height: 15px; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .08); }
 .shdt-seo__view { font-weight: 400; }
+.shdt-seo__badge { padding: 1px 8px; border-radius: 999px; background: #edfaef; color: #00450c; font-size: 11px; font-weight: 600; }
+.shdt-seo__note { margin: 6px 0 2px; color: #50575e; }
+.shdt-seo__own { margin-left: 4px; color: #00450c; font-size: 11px; font-style: normal; font-weight: 600; white-space: nowrap; }
+.shdt-seo-table__fields .shdt-seo__note { margin: 0 0 12px; }
 .shdt-seo__field { margin: 8px 0 10px; }
 .shdt-seo__label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .shdt-seo__label label { font-weight: 500; }

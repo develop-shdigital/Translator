@@ -40,6 +40,14 @@ class Frontend {
 	private $seo_object = null;
 
 	/**
+	 * What the output buffer does: "translate" a page, or apply the own SEO
+	 * texts of an "original" language page.
+	 *
+	 * @var string
+	 */
+	private $mode = 'translate';
+
+	/**
 	 * Constructor.
 	 *
 	 * @param Plugin $plugin Plugin.
@@ -70,9 +78,22 @@ class Frontend {
 	 */
 	public function should_translate() {
 		$languages = $this->plugin->languages();
-		if ( ! $languages->is_translated_request() ) {
+		if ( ! $languages->is_translated_request() || ! $this->is_page_request() ) {
 			return false;
 		}
+		if ( $this->plugin->router()->is_current_excluded() ) {
+			return false;
+		}
+		return (bool) apply_filters( 'shdt_should_translate_page', true );
+	}
+
+	/**
+	 * Whether this request renders a front-end page we may change (not the admin,
+	 * a feed, a page builder or a preview of the customizer).
+	 *
+	 * @return bool
+	 */
+	private function is_page_request() {
 		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
 			return false;
 		}
@@ -90,13 +111,29 @@ class Frontend {
 			}
 		}
 		// phpcs:enable
-		if ( is_customize_preview() ) {
-			return false;
+		return ! is_customize_preview();
+	}
+
+	/**
+	 * Own SEO texts of the original language for this request, when it shows an
+	 * original-language page that has some.
+	 *
+	 * @return array|null [ title, description ]
+	 */
+	private function original_seo() {
+		if ( $this->plugin->languages()->is_translated_request() || ! $this->is_page_request() ) {
+			return null;
 		}
-		if ( $this->plugin->router()->is_current_excluded() ) {
-			return false;
+		$object = Seo::current_object();
+		if ( ! $object ) {
+			return null;
 		}
-		return (bool) apply_filters( 'shdt_should_translate_page', true );
+		$own = Seo::for_lang( $object, $this->plugin->languages()->default_code() );
+		if ( '' === $own['title'] && '' === $own['description'] ) {
+			return null;
+		}
+		$this->seo_object = $object;
+		return $own;
 	}
 
 	/**
@@ -113,7 +150,12 @@ class Frontend {
 	 */
 	public function start_buffer() {
 		if ( $this->should_translate() ) {
+			$this->mode       = 'translate';
 			$this->seo_object = Seo::current_object();
+			ob_start( array( $this, 'process_output' ) );
+		} elseif ( $this->original_seo() ) {
+			// Original language: only pages with own SEO texts are changed.
+			$this->mode = 'original';
 			ob_start( array( $this, 'process_output' ) );
 		}
 	}
@@ -140,6 +182,18 @@ class Frontend {
 
 		if ( ! $this->is_html_response( $html ) ) {
 			return $html;
+		}
+
+		if ( 'original' === $this->mode ) {
+			// Only the <head> is processed; on any error the page goes out as rendered.
+			try {
+				return $this->original_document( $html );
+			} catch ( \Throwable $e ) {
+				if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+					error_log( 'SHD Translator: ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				}
+				return $html;
+			}
 		}
 
 		// Tokenising needs roughly 30× the page size; rather serve a huge page untranslated than hit a fatal.
@@ -189,6 +243,61 @@ class Frontend {
 	}
 
 	/**
+	 * Original-language page: put in its own SEO title and description.
+	 *
+	 * @param string $html HTML.
+	 * @return string
+	 */
+	public function original_document( $html ) {
+		if ( ! $this->seo_object ) {
+			return $html;
+		}
+		$own                  = Seo::for_lang( $this->seo_object, $this->plugin->languages()->default_code() );
+		list( $html, $found ) = $this->apply_source_seo( $html, $own );
+		if ( null !== $found && ! is_preview() ) {
+			Seo::remember_source( $this->seo_object, $found['title'], $found['description'] );
+		}
+		return $html;
+	}
+
+	/**
+	 * Put the own SEO texts of the original language into the <head> of a page:
+	 * original pages show them, translated pages translate them like texts the
+	 * theme wrote (own texts of the target language still win).
+	 *
+	 * @param string $html HTML.
+	 * @param array  $own  Own texts of the original language.
+	 * @return array [ html, texts the theme or SEO plugin rendered (null: no <head> found) ]
+	 */
+	private function apply_source_seo( $html, array $own ) {
+		if ( ( '' === $own['title'] && '' === $own['description'] ) || ! preg_match( '/<head[\s>]/i', $html, $m, PREG_OFFSET_CAPTURE ) ) {
+			return array( $html, null );
+		}
+		$start = $m[0][1];
+		$end   = stripos( $html, '</head>', $start );
+		if ( false === $end ) {
+			return array( $html, null );
+		}
+		$end      += 7;
+		$processor = new Html_Processor(
+			array(
+				'translate'            => function () {
+					return array();
+				},
+				'localize_url'         => null,
+				'html_lang'            => '',
+				'og_locale'            => '',
+				'translate_meta'       => false,
+				'translate_attributes' => false,
+				'json_keys'            => array(),
+				'seo'                  => $own,
+			)
+		);
+		$head      = $processor->process( substr( $html, $start, $end - $start ) );
+		return array( substr( $html, 0, $start ) . $head . substr( $html, $end ), $processor->seo_found() );
+	}
+
+	/**
 	 * Translate a complete page.
 	 *
 	 * @param string $html HTML.
@@ -216,6 +325,10 @@ class Frontend {
 		);
 		$search  = null !== $this->search_term ? Text::normalize( $this->search_term ) : '';
 		$seo     = Seo::for_lang( $this->seo_object, $lang );
+		$source  = Seo::for_lang( $this->seo_object, $languages->default_code() );
+
+		// Own original-language texts first: then they are what gets translated.
+		list( $html, $found ) = $this->apply_source_seo( $html, $source );
 
 		$processor = new Html_Processor(
 			array(
@@ -258,7 +371,9 @@ class Frontend {
 		);
 
 		$output = $processor->process( $html );
-		$found  = $processor->seo_found();
+		if ( null === $found ) {
+			$found = $processor->seo_found();
+		}
 		if ( $this->seo_object && ! is_preview() ) {
 			// Shown next to the fields in the admin; an SEO plugin or the theme makes them.
 			Seo::remember_source( $this->seo_object, $found['title'], $found['description'] );
@@ -277,7 +392,7 @@ class Frontend {
 		}
 
 		if ( $this->is_editor() ) {
-			$output = $this->inject_editor_data( $output, $processor->used(), $lang, $this->editor_seo( $seo, $found, $lang ) );
+			$output = $this->inject_editor_data( $output, $processor->used(), $lang, $this->editor_seo( $seo, $found, $source, $lang ) );
 		}
 
 		return apply_filters( 'shdt_translated_html', $output, $lang );
@@ -298,18 +413,19 @@ class Frontend {
 	/**
 	 * SEO texts of this page for the visual editor.
 	 *
-	 * @param array  $seo   Own texts in this language.
-	 * @param array  $found Original title and description of the page.
-	 * @param string $lang  Language.
+	 * @param array  $seo    Own texts in this language.
+	 * @param array  $found  Title and description the theme or SEO plugin rendered.
+	 * @param array  $source Own texts of the original language (they come first).
+	 * @param string $lang   Language.
 	 * @return array|null Null when the page has no SEO texts of its own or the user may not edit them.
 	 */
-	private function editor_seo( array $seo, array $found, $lang ) {
+	private function editor_seo( array $seo, array $found, array $source, $lang ) {
 		if ( ! $this->seo_object || ! Seo::can_edit( $this->seo_object ) ) {
 			return null;
 		}
 		$original = array(
-			'title'       => (string) $found['title'],
-			'description' => (string) $found['description'],
+			'title'       => '' !== $source['title'] ? $source['title'] : (string) $found['title'],
+			'description' => '' !== $source['description'] ? $source['description'] : (string) $found['description'],
 		);
 		$auto     = Seo::automatic( $this->plugin->store(), $lang, array_values( $original ) );
 		return array(

@@ -14,6 +14,8 @@ use SHDT\Seo;
 $shdt_tab       = 'shd-translator-seo';
 $shdt_languages = $plugin->languages();
 $shdt_targets   = $shdt_languages->targets();
+$shdt_default   = $shdt_languages->default_code();
+$shdt_langs     = Seo_Admin::languages( $shdt_languages );
 $shdt_types     = Seo_Admin::types();
 
 // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only filters and the result of a saved form.
@@ -26,9 +28,10 @@ $shdt_saved   = isset( $_GET['saved'] ) ? absint( $_GET['saved'] ) : null;
 $shdt_denied  = isset( $_GET['denied'] ) ? absint( $_GET['denied'] ) : 0;
 // phpcs:enable
 
-if ( ! isset( $shdt_targets[ $shdt_lang ] ) ) {
-	$shdt_lang = (string) array_key_first( $shdt_targets );
+if ( ! isset( $shdt_langs[ $shdt_lang ] ) ) {
+	$shdt_lang = (string) array_key_first( $shdt_langs );
 }
+$shdt_is_original = $shdt_lang === $shdt_default;
 if ( ! isset( $shdt_types[ $shdt_type ] ) ) {
 	$shdt_type = isset( $shdt_types['post:page'] ) ? 'post:page' : (string) array_key_first( $shdt_types );
 }
@@ -48,16 +51,22 @@ if ( $shdt_targets && $shdt_types ) {
 	}
 }
 
-// Originals and their automatic translations, in one lookup.
+// What the theme or SEO plugin shows, the texts translations start from (own
+// original-language texts first) and their automatic translations, in one lookup.
 $shdt_sources = array();
+$shdt_bases   = array();
 $shdt_texts   = array();
 foreach ( $shdt_result['objects'] as $shdt_index => $shdt_object ) {
 	$shdt_sources[ $shdt_index ] = Seo::source( $shdt_object );
-	$shdt_texts[]                = $shdt_sources[ $shdt_index ]['title'];
-	$shdt_texts[]                = $shdt_sources[ $shdt_index ]['description'];
+	$shdt_bases[ $shdt_index ]   = Seo::base( $shdt_object, $shdt_default );
+	$shdt_texts[]                = $shdt_bases[ $shdt_index ]['title'];
+	$shdt_texts[]                = $shdt_bases[ $shdt_index ]['description'];
 }
-$shdt_auto = $shdt_texts && $shdt_lang ? Seo::automatic( $plugin->store(), $shdt_lang, $shdt_texts ) : array();
-$shdt_name = $shdt_lang ? $shdt_targets[ $shdt_lang ]['name'] : '';
+$shdt_auto = $shdt_texts && $shdt_lang && ! $shdt_is_original ? Seo::automatic( $plugin->store(), $shdt_lang, $shdt_texts ) : array();
+$shdt_name = $shdt_lang ? $shdt_langs[ $shdt_lang ]['name'] : '';
+/* translators: %s: language name */
+$shdt_original_label = __( '%s (original)', 'shd-translator' );
+$shdt_column         = $shdt_is_original ? sprintf( $shdt_original_label, $shdt_name ) : $shdt_name;
 ?>
 <div class="wrap shdt-wrap">
 	<?php require __DIR__ . '/header.php'; ?>
@@ -86,7 +95,7 @@ $shdt_name = $shdt_lang ? $shdt_targets[ $shdt_lang ]['name'] : '';
 	<section class="shdt-card">
 		<div class="shdt-card__head">
 			<h2><?php esc_html_e( 'SEO title & description per language', 'shd-translator' ); ?></h2>
-			<p><?php esc_html_e( 'What search engines show for your pages in the other languages. Empty fields use the automatic translation of the original title and description; a description you write is also added to pages that have none. Search results usually show about 60 characters of a title and 160 of a description.', 'shd-translator' ); ?></p>
+			<p><?php esc_html_e( 'What search engines show for your pages in each language. Texts in the original language replace the current ones and are translated into the other languages automatically. In the other languages, empty fields use that automatic translation, and a description you write is also added to pages that have none. Search results usually show about 60 characters of a title and 160 of a description.', 'shd-translator' ); ?></p>
 		</div>
 
 		<?php if ( ! $shdt_targets ) : ?>
@@ -98,8 +107,8 @@ $shdt_name = $shdt_lang ? $shdt_targets[ $shdt_lang ]['name'] : '';
 			<form method="get" class="shdt-filters">
 				<input type="hidden" name="page" value="<?php echo esc_attr( Seo_Admin::PAGE ); ?>">
 				<select name="lang" aria-label="<?php esc_attr_e( 'Language', 'shd-translator' ); ?>">
-					<?php foreach ( $shdt_targets as $shdt_code => $shdt_l ) : ?>
-						<option value="<?php echo esc_attr( $shdt_code ); ?>" <?php selected( $shdt_lang, $shdt_code ); ?>><?php echo esc_html( $shdt_l['name'] ); ?></option>
+					<?php foreach ( $shdt_langs as $shdt_code => $shdt_l ) : ?>
+						<option value="<?php echo esc_attr( $shdt_code ); ?>" <?php selected( $shdt_lang, $shdt_code ); ?>><?php echo esc_html( $shdt_code === $shdt_default ? sprintf( $shdt_original_label, $shdt_l['name'] ) : $shdt_l['name'] ); ?></option>
 					<?php endforeach; ?>
 				</select>
 				<select name="type" aria-label="<?php esc_attr_e( 'Content type', 'shd-translator' ); ?>">
@@ -130,36 +139,43 @@ $shdt_name = $shdt_lang ? $shdt_targets[ $shdt_lang ]['name'] : '';
 					<input type="hidden" name="missing" value="<?php echo esc_attr( $shdt_missing ? '1' : '' ); ?>">
 					<input type="hidden" name="paged" value="<?php echo esc_attr( $shdt_page ); ?>">
 
-					<?php
-					if ( $shdt_auto ) {
+					<?php if ( $shdt_is_original ) : ?>
+						<p class="shdt-seo__note"><?php esc_html_e( 'Your texts replace the title and description from the theme or SEO plugin on the original pages, and are translated into the other languages automatically – also for pages that have no description yet.', 'shd-translator' ); ?></p>
+						<?php
+					elseif ( $shdt_auto ) :
 						Seo_Admin::fill_button( '#shdt-seo-form' );
-					}
+					endif;
 					?>
 					<table class="widefat shdt-seo-table">
 						<thead>
 							<tr>
 								<th class="shdt-seo-table__page"><?php esc_html_e( 'Page', 'shd-translator' ); ?></th>
-								<th class="shdt-seo-table__original"><?php esc_html_e( 'Original', 'shd-translator' ); ?></th>
-								<th><?php echo esc_html( $shdt_name ); ?></th>
+								<th class="shdt-seo-table__original"><?php echo $shdt_is_original ? esc_html__( 'From the theme or SEO plugin', 'shd-translator' ) : esc_html__( 'Original', 'shd-translator' ); ?></th>
+								<th><?php echo esc_html( $shdt_column ); ?></th>
 							</tr>
 						</thead>
 						<tbody>
 							<?php foreach ( $shdt_result['objects'] as $shdt_index => $shdt_object ) : ?>
 								<?php
 								$shdt_source = $shdt_sources[ $shdt_index ];
+								$shdt_base   = $shdt_bases[ $shdt_index ];
 								$shdt_own    = Seo::for_lang( $shdt_object, $shdt_lang );
 								$shdt_key    = $shdt_object['type'] . ':' . $shdt_object['id'];
-								$shdt_view   = $plugin->router()->localize_url( Seo::url( $shdt_object ), $shdt_lang );
+								$shdt_view   = $shdt_is_original ? Seo::url( $shdt_object ) : $plugin->router()->localize_url( Seo::url( $shdt_object ), $shdt_lang );
 								$shdt_edit   = '';
 								if ( 'post' === $shdt_object['type'] ) {
 									$shdt_edit = (string) get_edit_post_link( $shdt_object['id'], 'raw' );
 								} elseif ( 'term' === $shdt_object['type'] ) {
 									$shdt_edit = (string) get_edit_term_link( $shdt_object['id'] );
 								}
-								$shdt_row_auto = array(
-									'title'       => '' !== $shdt_source['title'] && isset( $shdt_auto[ $shdt_source['title'] ] ) ? $shdt_auto[ $shdt_source['title'] ] : '',
-									'description' => '' !== $shdt_source['description'] && isset( $shdt_auto[ $shdt_source['description'] ] ) ? $shdt_auto[ $shdt_source['description'] ] : '',
-								);
+								$shdt_hints = Seo_Admin::hints( $shdt_is_original, $shdt_base, $shdt_source, $shdt_is_original ? array() : Seo_Admin::pick( $shdt_auto, $shdt_base ) );
+								// Original column: in the other languages, own original-language texts come first.
+								$shdt_shown = $shdt_is_original ? array(
+									'title'           => $shdt_source['title'],
+									'description'     => $shdt_source['description'],
+									'own_title'       => false,
+									'own_description' => false,
+								) : $shdt_base;
 								?>
 								<tr>
 									<td class="shdt-seo-table__page">
@@ -180,15 +196,18 @@ $shdt_name = $shdt_lang ? $shdt_targets[ $shdt_lang ]['name'] : '';
 										<?php endif; ?>
 									</td>
 									<td class="shdt-seo-table__original">
-										<?php if ( $shdt_source['time'] ) : ?>
-											<strong><?php echo esc_html( '' !== $shdt_source['title'] ? $shdt_source['title'] : __( '(no title)', 'shd-translator' ) ); ?></strong>
-											<span class="shdt-muted"><?php echo esc_html( '' !== $shdt_source['description'] ? $shdt_source['description'] : __( 'No meta description.', 'shd-translator' ) ); ?></span>
-										<?php else : ?>
+										<?php if ( $shdt_shown['own_title'] || $shdt_source['time'] ) : ?>
+											<strong><?php echo esc_html( '' !== $shdt_shown['title'] ? $shdt_shown['title'] : __( '(no title)', 'shd-translator' ) ); ?><?php if ( $shdt_shown['own_title'] ) : ?> <em class="shdt-seo__own"><?php esc_html_e( 'own text', 'shd-translator' ); ?></em><?php endif; ?></strong>
+										<?php endif; ?>
+										<?php if ( $shdt_shown['own_description'] || $shdt_source['time'] ) : ?>
+											<span class="shdt-muted"><?php echo esc_html( '' !== $shdt_shown['description'] ? $shdt_shown['description'] : __( 'No meta description.', 'shd-translator' ) ); ?><?php if ( $shdt_shown['own_description'] ) : ?> <em class="shdt-seo__own"><?php esc_html_e( 'own text', 'shd-translator' ); ?></em><?php endif; ?></span>
+										<?php endif; ?>
+										<?php if ( ! $shdt_source['time'] ) : ?>
 											<span class="shdt-muted"><?php esc_html_e( 'Not seen yet – open the page once in another language (Tools → “Translate the whole website” does this for all pages and posts). The original texts and their automatic translations then show here.', 'shd-translator' ); ?></span>
 										<?php endif; ?>
 									</td>
 									<td class="shdt-seo shdt-seo-table__fields">
-										<?php Seo_Admin::field_pair( 'shdt-seo-' . $shdt_index, 'seo[' . $shdt_key . ']', $shdt_own, $shdt_row_auto, $shdt_source ); ?>
+										<?php Seo_Admin::field_pair( 'shdt-seo-' . $shdt_index, 'seo[' . $shdt_key . ']', $shdt_own, $shdt_hints ); ?>
 									</td>
 								</tr>
 							<?php endforeach; ?>

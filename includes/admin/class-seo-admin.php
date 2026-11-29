@@ -124,51 +124,72 @@ class Seo_Admin {
 	}
 
 	/**
-	 * Fields of every target language for one page (edit screens).
+	 * Active languages, the original language first.
+	 *
+	 * @param \SHDT\Languages $languages Languages.
+	 * @return array code => language
+	 */
+	public static function languages( $languages ) {
+		$active  = $languages->active();
+		$default = $languages->default_code();
+		return isset( $active[ $default ] ) ? array( $default => $active[ $default ] ) + $languages->targets() : $languages->targets();
+	}
+
+	/**
+	 * Fields of every language for one page (edit screens): the original
+	 * language first, its texts are the base of the automatic translations.
 	 *
 	 * @param array $object Object reference.
-	 * @param bool  $public Whether the page can be visited (links to the translated pages).
+	 * @param bool  $public Whether the page can be visited (links to its languages).
 	 */
 	private function language_fields( array $object, $public ) {
 		$languages = $this->plugin->languages();
+		$default   = $languages->default_code();
 		$source    = Seo::source( $object );
+		$base      = Seo::base( $object, $default );
 		$own       = Seo::get( $object );
 		$url       = $public ? Seo::url( $object ) : '';
-		$targets   = $languages->targets();
 		$autos     = array();
-		foreach ( array_keys( $targets ) as $code ) {
-			$autos[ $code ] = $this->automatic( $code, $source );
+		foreach ( array_keys( $languages->targets() ) as $code ) {
+			$autos[ $code ] = $this->automatic( $code, $base );
 		}
 		?>
 		<div class="shdt-seo" id="shdt-seo-fields">
-			<p class="shdt-seo__intro"><?php esc_html_e( 'What search engines show for this page in the other languages. Empty fields use the automatic translation of the original title and description.', 'shd-translator' ); ?></p>
+			<p class="shdt-seo__intro"><?php esc_html_e( 'What search engines show for this page in each language. Texts in the original language replace the current ones and are translated into the other languages automatically. Empty fields keep the current text or its automatic translation.', 'shd-translator' ); ?></p>
 			<?php $this->original( $source ); ?>
 			<?php
 			if ( array_filter( array_map( 'array_filter', $autos ) ) ) {
 				self::fill_button( '#shdt-seo-fields' );
 			}
 			?>
-			<?php foreach ( $targets as $code => $lang ) : ?>
+			<?php foreach ( self::languages( $languages ) as $code => $lang ) : ?>
 				<?php
-				$auto  = $autos[ $code ];
-				$texts = isset( $own[ $code ] ) ? $own[ $code ] : array(
+				$is_original = $code === $default;
+				$texts       = isset( $own[ $code ] ) ? $own[ $code ] : array(
 					'title'       => '',
 					'description' => '',
 				);
-				$link  = '' !== $url ? $this->plugin->router()->localize_url( $url, $code ) : null;
-				$flag  = $languages->flag_url( $code );
+				$link        = '' === $url ? null : ( $is_original ? $url : $this->plugin->router()->localize_url( $url, $code ) );
+				$flag        = $languages->flag_url( $code );
+				$hints       = self::hints( $is_original, $base, $source, $is_original ? array() : $autos[ $code ] );
 				?>
-				<fieldset class="shdt-seo__lang">
+				<fieldset class="shdt-seo__lang<?php echo $is_original ? ' shdt-seo__lang--original' : ''; ?>">
 					<legend>
 						<?php if ( $flag ) : ?>
 							<img class="shdt-seo__flag" src="<?php echo esc_url( $flag ); ?>" alt="" width="20" height="15">
 						<?php endif; ?>
 						<?php echo esc_html( $lang['name'] ); ?>
+						<?php if ( $is_original ) : ?>
+							<span class="shdt-seo__badge"><?php esc_html_e( 'Original', 'shd-translator' ); ?></span>
+						<?php endif; ?>
 						<?php if ( $link ) : ?>
 							<a class="shdt-seo__view" href="<?php echo esc_url( $link ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'View page', 'shd-translator' ); ?><span class="screen-reader-text"> <?php esc_html_e( '(opens in a new tab)', 'shd-translator' ); ?></span></a>
 						<?php endif; ?>
 					</legend>
-					<?php self::field_pair( 'shdt-seo-' . sanitize_html_class( $code ), 'shdt_seo[' . $code . ']', $texts, $auto, $source ); ?>
+					<?php if ( $is_original ) : ?>
+						<p class="shdt-seo__note"><?php esc_html_e( 'Replaces the current title and description, and is translated into the other languages automatically.', 'shd-translator' ); ?></p>
+					<?php endif; ?>
+					<?php self::field_pair( 'shdt-seo-' . sanitize_html_class( $code ), 'shdt_seo[' . $code . ']', $texts, $hints ); ?>
 				</fieldset>
 			<?php endforeach; ?>
 		</div>
@@ -202,7 +223,7 @@ class Seo_Admin {
 		}
 		?>
 		<div class="shdt-seo__original">
-			<span class="shdt-seo__original-label"><?php esc_html_e( 'Original', 'shd-translator' ); ?></span>
+			<span class="shdt-seo__original-label"><?php esc_html_e( 'From the theme or SEO plugin', 'shd-translator' ); ?></span>
 			<strong><?php echo esc_html( '' !== $source['title'] ? $source['title'] : __( '(no title)', 'shd-translator' ) ); ?></strong>
 			<span><?php echo esc_html( '' !== $source['description'] ? $source['description'] : __( 'No meta description.', 'shd-translator' ) ); ?></span>
 		</div>
@@ -210,37 +231,95 @@ class Seo_Admin {
 	}
 
 	/**
-	 * Automatic translations of the original title and description.
+	 * Automatic translations of the base title and description.
 	 *
-	 * @param string $lang   Language.
-	 * @param array  $source Seo::source().
+	 * @param string $lang Language.
+	 * @param array  $base Seo::base().
 	 * @return array [ title, description ] ('' when not translated yet)
 	 */
-	private function automatic( $lang, array $source ) {
-		$auto = Seo::automatic( $this->plugin->store(), $lang, array( $source['title'], $source['description'] ) );
+	private function automatic( $lang, array $base ) {
+		$auto = Seo::automatic( $this->plugin->store(), $lang, array( $base['title'], $base['description'] ) );
+		return self::pick( $auto, $base );
+	}
+
+	/**
+	 * Translations of a page's base texts out of a lookup result.
+	 *
+	 * @param array $auto Seo::automatic() result (text => translation).
+	 * @param array $base Seo::base().
+	 * @return array [ title, description ] ('' when not translated yet)
+	 */
+	public static function pick( array $auto, array $base ) {
 		return array(
-			'title'       => '' !== $source['title'] && isset( $auto[ $source['title'] ] ) ? $auto[ $source['title'] ] : '',
-			'description' => '' !== $source['description'] && isset( $auto[ $source['description'] ] ) ? $auto[ $source['description'] ] : '',
+			'title'       => '' !== $base['title'] && isset( $auto[ $base['title'] ] ) ? $auto[ $base['title'] ] : '',
+			'description' => '' !== $base['description'] && isset( $auto[ $base['description'] ] ) ? $auto[ $base['description'] ] : '',
+		);
+	}
+
+	/**
+	 * Placeholders and the copy button of one language's fields.
+	 *
+	 * @param bool  $is_original Fields of the original language.
+	 * @param array $base        Seo::base().
+	 * @param array $source      Seo::source(): what the theme or SEO plugin renders.
+	 * @param array $auto        Automatic translations of the base texts ('' when unknown).
+	 * @return array [ placeholder, suggest, label, current ]
+	 */
+	public static function hints( $is_original, array $base, array $source, array $auto ) {
+		if ( $is_original ) {
+			if ( '' !== $source['description'] ) {
+				$description = $source['description'];
+			} elseif ( $source['time'] ) {
+				$description = __( 'No description yet – write one here: it is translated into all languages automatically.', 'shd-translator' );
+			} else {
+				$description = __( 'Current description of the page', 'shd-translator' );
+			}
+			return array(
+				'placeholder' => array(
+					'title'       => '' !== $source['title'] ? $source['title'] : __( 'Current title of the page', 'shd-translator' ),
+					'description' => $description,
+				),
+				'suggest'     => array(
+					'title'       => $source['title'],
+					'description' => $source['description'],
+				),
+				'label'       => __( 'Start from the current text', 'shd-translator' ),
+				'current'     => true,
+			);
+		}
+		$auto        = array_merge(
+			array(
+				'title'       => '',
+				'description' => '',
+			),
+			$auto
+		);
+		$placeholder = array(
+			'title'       => '' !== $auto['title'] ? $auto['title'] : __( 'Automatic translation of the page title', 'shd-translator' ),
+			'description' => '' !== $auto['description'] ? $auto['description'] : __( 'Automatic translation of the page description', 'shd-translator' ),
+		);
+		if ( $base['seen'] && '' === $base['description'] ) {
+			$placeholder['description'] = __( 'The original page has no description – write one here.', 'shd-translator' );
+		}
+		return array(
+			'placeholder' => $placeholder,
+			'suggest'     => $auto,
+			'label'       => __( 'Start from the automatic translation', 'shd-translator' ),
+			'current'     => false,
 		);
 	}
 
 	/**
 	 * SEO title and description fields with counters.
 	 *
-	 * @param string $id     ID prefix.
-	 * @param string $name   Name prefix: the fields are {$name}[title] and {$name}[description].
-	 * @param array  $texts  Own texts.
-	 * @param array  $auto   Automatic texts ('' when unknown).
-	 * @param array  $source Seo::source().
+	 * @param string $id    ID prefix.
+	 * @param string $name  Name prefix: the fields are {$name}[title] and {$name}[description].
+	 * @param array  $texts Own texts.
+	 * @param array  $hints self::hints().
 	 */
-	public static function field_pair( $id, $name, array $texts, array $auto, array $source ) {
-		$placeholder = array(
-			'title'       => '' !== $auto['title'] ? $auto['title'] : __( 'Automatic translation of the page title', 'shd-translator' ),
-			'description' => '' !== $auto['description'] ? $auto['description'] : __( 'Automatic translation of the page description', 'shd-translator' ),
-		);
-		if ( $source['time'] && '' === $source['description'] ) {
-			$placeholder['description'] = __( 'The original page has no description – write one here.', 'shd-translator' );
-		}
+	public static function field_pair( $id, $name, array $texts, array $hints ) {
+		$placeholder = $hints['placeholder'];
+		$suggest     = $hints['suggest'];
 		foreach ( array( 'title', 'description' ) as $kind ) {
 			$field = $id . '-' . $kind;
 			$limit = 'title' === $kind ? Seo::TITLE_LENGTH : Seo::DESCRIPTION_LENGTH;
@@ -255,8 +334,8 @@ class Seo_Admin {
 				<?php else : ?>
 					<textarea class="widefat" rows="2" id="<?php echo esc_attr( $field ); ?>" name="<?php echo esc_attr( $name . '[description]' ); ?>" maxlength="<?php echo esc_attr( Seo::DESCRIPTION_LIMIT ); ?>" placeholder="<?php echo esc_attr( $placeholder['description'] ); ?>" data-shdt-limit="<?php echo esc_attr( $limit ); ?>"><?php echo esc_textarea( $texts['description'] ); ?></textarea>
 				<?php endif; ?>
-				<?php if ( '' !== $auto[ $kind ] ) : ?>
-					<button type="button" class="button-link shdt-seo__copy" data-target="<?php echo esc_attr( $field ); ?>" data-text="<?php echo esc_attr( $auto[ $kind ] ); ?>"><?php esc_html_e( 'Start from the automatic translation', 'shd-translator' ); ?></button>
+				<?php if ( '' !== $suggest[ $kind ] ) : ?>
+					<button type="button" class="button-link shdt-seo__copy<?php echo $hints['current'] ? ' shdt-seo__copy--current' : ''; ?>" data-target="<?php echo esc_attr( $field ); ?>" data-text="<?php echo esc_attr( $suggest[ $kind ] ); ?>"><?php echo esc_html( $hints['label'] ); ?></button>
 				<?php endif; ?>
 			</div>
 			<?php
@@ -310,13 +389,13 @@ class Seo_Admin {
 	}
 
 	/**
-	 * Save submitted texts of the target languages.
+	 * Save submitted texts of the active languages (the original one included).
 	 *
 	 * @param array $object Object reference.
 	 * @param array $data   lang => [ title, description ] (unslashed).
 	 */
 	private function save_languages( array $object, array $data ) {
-		foreach ( array_keys( $this->plugin->languages()->targets() ) as $code ) {
+		foreach ( array_keys( $this->plugin->languages()->active() ) as $code ) {
 			if ( isset( $data[ $code ] ) && is_array( $data[ $code ] ) ) {
 				Seo::save( $object, $code, self::scalar( $data[ $code ], 'title' ), self::scalar( $data[ $code ], 'description' ) );
 			}
@@ -461,13 +540,13 @@ class Seo_Admin {
 		}
 		check_admin_referer( 'shdt_save_seo' );
 
-		$lang    = isset( $_POST['lang'] ) ? sanitize_text_field( wp_unslash( $_POST['lang'] ) ) : '';
-		$targets = $this->plugin->languages()->targets();
-		$rows    = isset( $_POST['seo'] ) && is_array( $_POST['seo'] ) ? wp_unslash( $_POST['seo'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- cleaned by Seo::save().
-		$saved   = 0;
-		$denied  = 0;
+		$lang   = isset( $_POST['lang'] ) ? sanitize_text_field( wp_unslash( $_POST['lang'] ) ) : '';
+		$active = $this->plugin->languages()->active();
+		$rows   = isset( $_POST['seo'] ) && is_array( $_POST['seo'] ) ? wp_unslash( $_POST['seo'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- cleaned by Seo::save().
+		$saved  = 0;
+		$denied = 0;
 
-		if ( isset( $targets[ $lang ] ) ) {
+		if ( isset( $active[ $lang ] ) ) {
 			foreach ( $rows as $key => $texts ) {
 				$parts  = explode( ':', (string) $key, 2 );
 				$object = 2 === count( $parts ) && is_array( $texts ) ? Seo::object( $parts[0], (int) $parts[1] ) : null;

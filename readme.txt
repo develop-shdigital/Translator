@@ -4,7 +4,7 @@ Tags: translation, multilingual, elementor, language switcher, ai
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -56,13 +56,17 @@ The red notice at the top of the admin says why. Most often the OpenAI API accou
 
 = Can I write my own SEO title and description in each language? =
 
-Yes. Edit the page, post, product or category: the box "SEO title & description per language" has a title and a description field for every language. Translator → SEO lists all pages of a language for quick editing, and the visual editor on the page has the same fields. "Fill all empty fields with the automatic translation" fills every empty field at once as a starting point; save to keep the texts. Empty fields use the automatic translation. Your texts replace the translated title and meta description (and matching Open Graph / Twitter tags); a description you write is added even when the original page has none.
+Yes. Edit the page, post, product or category: the box "SEO title & description per language" has a title and a description field for every language, the original one included. Texts in the original language replace the current ones and are translated into all other languages automatically – the quickest way to give every language a description is to write it once in the original language. Translator → SEO lists all pages of a language for quick editing, and the visual editor on the page has the same fields. "Fill all empty fields with the automatic translation" fills every empty field at once as a starting point; save to keep the texts. Empty fields use the automatic translation. Your texts replace the translated title and meta description (and matching Open Graph / Twitter tags); a description you write is added even when the original page has none.
 
 = Are URL slugs translated? =
 
 Not yet. Translated pages keep the original slug with a language prefix, e.g. /fr/about-us/.
 
 == Changelog ==
+
+= 1.3.0 =
+* SEO per language now includes the original language (Translator → SEO, the box on edit screens, category and tag fields). Its title and description replace what the theme or SEO plugin shows on the original pages.
+* Original-language SEO texts are translated automatically into all other languages – also a description for pages that had none. Own texts of a language still win. Saving them queues the translations right away, so they are ready before the next visitor and show in the admin.
 
 = 1.2.1 =
 * SEO per language: "Fill all empty fields with the automatic translation" in Translator → SEO and in the box on edit screens puts the automatic title and description into every empty field at once, ready to review and save.

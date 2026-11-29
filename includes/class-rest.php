@@ -314,10 +314,10 @@ class Rest {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function save_seo( \WP_REST_Request $request ) {
-		$object  = Seo::object( (string) $request->get_param( 'type' ), (int) $request->get_param( 'id' ) );
-		$lang    = sanitize_text_field( (string) $request->get_param( 'lang' ) );
-		$targets = $this->plugin->languages()->targets();
-		if ( ! $object || ! isset( $targets[ $lang ] ) ) {
+		$object = Seo::object( (string) $request->get_param( 'type' ), (int) $request->get_param( 'id' ) );
+		$lang   = sanitize_text_field( (string) $request->get_param( 'lang' ) );
+		$active = $this->plugin->languages()->active();
+		if ( ! $object || ! isset( $active[ $lang ] ) ) {
 			return new \WP_Error( 'shdt_invalid', 'Invalid request', array( 'status' => 400 ) );
 		}
 		return rest_ensure_response( Seo::save( $object, $lang, (string) $request->get_param( 'title' ), (string) $request->get_param( 'description' ) ) );
